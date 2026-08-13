@@ -182,20 +182,44 @@ build_vsg() {
 	cp "$SRC/vsg/daemon/rfnm-vsg.service" "$OUT/rootfs-overlay/etc/systemd/system/"
 }
 
+# Overlay placement is EXPLICIT because the deployed layout is not derivable from the
+# source tree: the board runs each app from its own directory (/rfnm/apps/<id>/<bin>) and
+# the directory ids differ from the source dir names (apps/iod -> boardio, apps/vrtd ->
+# vrt, apps/cellsyncd -> cellsync). webgui's binaries drop their -imx8mp suffix and split
+# across /rfnm/apps/ and /rfnm/spectrum/bin/. Getting this wrong is silent and dangerous:
+# files land where nothing execs them, the deploy still reports success, and librfnm's
+# soname bump reaches the running daemons WITHOUT their rebuilt binaries - the exact
+# stale-ABI split deploy-stack rule 2 forbids. Verify against a board's systemd units
+# (grep ^ExecStart /etc/systemd/system/*.service) before changing any line below.
+# format: "<built binary path, relative to its source tree> <deployed path, relative to />"
+overlay_install() { # $1=src-file $2=dest-path-relative-to-rootfs
+	[ -f "$1" ] || { echo "  MISSING build artifact: $1" >&2; return 1; }
+	mkdir -p "$OUT/rootfs-overlay/$(dirname "$2")"
+	cp "$1" "$OUT/rootfs-overlay/$2"
+	echo "  $2"
+}
+
 build_webgui() {
 	note "webgui daemons (spectrumd ismmond appd) + www  [sources/webgui]"
 	make -C "$SRC/webgui/daemon" -j"$JOBS" SYSROOT="$(sysroot_path)" LIBRFNM="$SRC/librfnm"
 	mkdir -p "$OUT/rootfs-overlay/rfnm/spectrum/www"
 	rsync -a "$SRC/webgui/www/" "$OUT/rootfs-overlay/rfnm/spectrum/www/"
-	find "$SRC/webgui/daemon" -maxdepth 1 -type f -name '*-imx8mp' -exec cp {} "$OUT/rootfs-overlay/rfnm/spectrum/" \;
+	local D="$SRC/webgui/daemon"
+	overlay_install "$D/appd-imx8mp"      rfnm/apps/appd
+	overlay_install "$D/ismmond-imx8mp"   rfnm/apps/ismmon/ismmond
+	overlay_install "$D/spectrumd-imx8mp" rfnm/spectrum/bin/spectrumd
+	overlay_install "$D/lrx_probe-imx8mp" rfnm/spectrum/bin/lrx_probe
 }
 
 build_apps() {
 	note "on-board apps  [sources/apps]"
 	make -C "$SRC/apps" cross RFNM_SYSROOT="$(sysroot_path)" LIBRFNM="$SRC/librfnm"
-	mkdir -p "$OUT/rootfs-overlay/rfnm/apps"
-	for a in aisd cellsyncd clockgend iod lorad vrtd; do
-		find "$SRC/apps/$a" -maxdepth 2 -type f -name "$a" -exec cp {} "$OUT/rootfs-overlay/rfnm/apps/" \; 2>/dev/null || true
+	# source dir -> deployed app id (differs; see the comment above overlay_install)
+	local map="aisd:ais cellsyncd:cellsync clockgend:clockgen iod:boardio lorad:lora vrtd:vrt"
+	local pair src id
+	for pair in $map; do
+		src="${pair%%:*}"; id="${pair##*:}"
+		overlay_install "$SRC/apps/$src/$src" "rfnm/apps/$id/$src"
 	done
 }
 

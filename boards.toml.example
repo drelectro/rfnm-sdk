@@ -15,7 +15,11 @@ password = "rfnm"                # or ssh_key = "~/.ssh/id_rfnm"
 rootfs = ""                      # host path of the exported NFS rootfs (doubles as cross sysroot)
 tftp_dir = "blue0"               # subdir of host.tftp_root holding Image + imx8mp-rfnm.dtb
 console = ""                     # /dev/serial/by-id/... FTDI at 115200 8N1
-ready_marker = "hard reset complete"   # dmesg gate after reboot
+ready_marker = "daughterboard initialized"   # dmesg gate after reboot (see note below)
+# The gate is the daughterboard bring-up line ("RFNM: <Lime|Yucca|Granita|Breakout>
+# daughterboard initialized"), which is what appd waits for too. Do NOT use "hard reset
+# complete" here: that line comes from the mid-run LA9310 recovery path and is never
+# printed during a normal boot, so the gate would never fire.
 
 # --- optional: programmable power supply for hard power-cycles ---
 [board.blue0.power]
