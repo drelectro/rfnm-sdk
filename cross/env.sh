@@ -31,7 +31,13 @@ export OBJCOPY="${CROSS_TRIPLE}-objcopy"
 
 # A53+NEON always-on baseline; apps stack their own -O3/-ffast-math/etc on top.
 export ARCHFLAGS="-mcpu=cortex-a53"
-export CROSS_LDFLAGS="-L${RFNM_SYSROOT}/usr/local/lib -Wl,-rpath-link,${RFNM_SYSROOT}/usr/lib/aarch64-linux-gnu:${RFNM_SYSROOT}/lib/aarch64-linux-gnu:${RFNM_SYSROOT}/usr/local/lib"
+# -L ${RFNM_SYSROOT}/usr/lib/aarch64-linux-gnu is NOT redundant with --sysroot: the Debian
+# cross gcc spec passes an absolute -L /usr/aarch64-linux-gnu/lib that --sysroot does not
+# re-root, so the TOOLCHAIN's glibc wins the search for libc.so. With a board image newer
+# than the host toolchain (2.39 vs gcc-11's 2.35) that shows up as "undefined reference to
+# __isoc23_*@GLIBC_2.38" from sysroot libs. Needs the sysroot's usrmerge /lib -> usr/lib
+# symlink too (see cross/imx8mp.cmake for the full explanation).
+export CROSS_LDFLAGS="-L${RFNM_SYSROOT}/usr/local/lib -L${RFNM_SYSROOT}/usr/lib/aarch64-linux-gnu -Wl,-rpath-link,${RFNM_SYSROOT}/usr/lib/aarch64-linux-gnu:${RFNM_SYSROOT}/lib/aarch64-linux-gnu:${RFNM_SYSROOT}/usr/local/lib"
 
 # pkg-config confined to the sysroot — host .pc files must never leak into an aarch64 link.
 export PKG_CONFIG_SYSROOT_DIR="${RFNM_SYSROOT}"

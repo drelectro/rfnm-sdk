@@ -27,12 +27,15 @@ cmd_init() {
 	[ "${1:-}" = "--plugins" ] && with_plugins=1
 	note "host tool check"
 	local missing=0
-	for t in git make cmake rsync tar aarch64-linux-gnu-gcc arm-none-eabi-gcc bison flex bc openssl; do
+	# aarch64 g++ is checked explicitly: librfnm/vsg/webgui/apps are all C++, so a host with
+	# only the C cross compiler passes a gcc-only check and then dies much later, deep in the
+	# first C++ component, with an unrelated-looking CMake "compiler not found" error.
+	for t in git make cmake rsync tar aarch64-linux-gnu-gcc aarch64-linux-gnu-g++ arm-none-eabi-gcc bison flex bc openssl; do
 		command -v "$t" >/dev/null || { echo "  MISSING: $t"; missing=1; }
 	done
 	command -v qemu-aarch64-static >/dev/null || command -v qemu-aarch64 >/dev/null || \
 		echo "  note: qemu-aarch64(-static) not found - off-board selftests will be skipped"
-	[ "$missing" = 0 ] || die "install the missing packages (Debian: gcc-aarch64-linux-gnu gcc-arm-none-eabi cmake bison flex bc libssl-dev) and re-run"
+	[ "$missing" = 0 ] || die "install the missing packages (Debian: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu gcc-arm-none-eabi cmake bison flex bc libssl-dev) and re-run"
 	echo "  toolchains OK: $(aarch64-linux-gnu-gcc -dumpversion) / arm-none-eabi $(arm-none-eabi-gcc -dumpversion)"
 	mkdir -p "$SRC"
 	{ manifest; if [ "$with_plugins" = 1 ]; then plugins; fi; } | while read -r name dir url branch; do
@@ -102,6 +105,14 @@ cmd_sysroot() {
 	# 23/24 = partial transfer (dangling symlinks / files vanishing) - normal on a live rootfs
 	case "$rc" in 0|23|24) ;; *) die "rsync failed (exit $rc)" ;; esac
 	[ -d "$SDK/sysroot/$b/usr/include" ] || die "sysroot pull produced nothing - check ssh access to $user@$ip"
+	# The board is usrmerged (/lib -> usr/lib) and rsync does not descend that symlink, so
+	# the pulled tree has no /lib at all. Recreate it: the sysroot's own libc.so linker
+	# script GROUPs the ABSOLUTE path /lib/aarch64-linux-gnu/libc.so.6, which ld re-roots
+	# into the sysroot - without this the board's glibc is unreachable and every link
+	# against a sysroot lib falls back to the host toolchain's older glibc.
+	if [ ! -e "$SDK/sysroot/$b/lib" ]; then ln -sfn usr/lib "$SDK/sysroot/$b/lib"; fi
+	[ -e "$SDK/sysroot/$b/lib/aarch64-linux-gnu/libc.so.6" ] || \
+		die "sysroot has no lib/aarch64-linux-gnu/libc.so.6 - the pull is incomplete, re-run the sysroot step"
 	ln -sfn "$SDK/sysroot/$b" "$SDK/sysroot/current"
 	echo "sysroot ready: $SDK/sysroot/current"
 }
@@ -172,8 +183,23 @@ build_librfnm() {
 build_vsg() {
 	note "vsg (libvsg + vsgd + qemu test suite)  [sources/vsg]"
 	make -C "$SRC/vsg" -j"$JOBS" CROSS=aarch64-linux-gnu-
-	if command -v qemu-aarch64-static >/dev/null || command -v qemu-aarch64 >/dev/null; then
-		make -C "$SRC/vsg" test CROSS=aarch64-linux-gnu-
+	# vsg's Makefile invokes `qemu-aarch64` by name, but Debian's qemu-user-static package
+	# installs it only as `qemu-aarch64-static` - so accepting either binary here and then
+	# calling make test kills the build with "qemu-aarch64: No such file or directory"
+	# (Error 127) before webgui/apps ever build. Shim the expected name onto PATH instead.
+	# The vsg test binaries are statically linked, so the -static qemu runs them identically.
+	local qemu_path=""
+	if command -v qemu-aarch64 >/dev/null; then
+		qemu_path="$PATH"
+	elif command -v qemu-aarch64-static >/dev/null; then
+		mkdir -p "$OUT/.qemu-shim"
+		ln -sfn "$(command -v qemu-aarch64-static)" "$OUT/.qemu-shim/qemu-aarch64"
+		qemu_path="$OUT/.qemu-shim:$PATH"
+	fi
+	if [ -n "$qemu_path" ]; then
+		PATH="$qemu_path" make -C "$SRC/vsg" test CROSS=aarch64-linux-gnu-
+	else
+		echo "  note: no qemu-aarch64(-static) - skipping the vsg off-board test suite"
 	fi
 	make -C "$SRC/vsg" -j"$JOBS" build/vsgd CROSS=aarch64-linux-gnu- \
 		SYSROOT="$(sysroot_path)" LIBRFNM="$SRC/librfnm" COMMON="$SRC/apps/common"

@@ -34,7 +34,18 @@ set(CMAKE_CXX_FLAGS_INIT "-mcpu=cortex-a53 -isystem ${CMAKE_SYSROOT}/usr/local/i
 
 # Transitive shared-lib resolution inside the sysroot (rootfs paths, not host paths);
 # -L /usr/local/lib for the same Debian-cross-gcc gap as the -isystem above.
-set(CMAKE_EXE_LINKER_FLAGS_INIT "-L${CMAKE_SYSROOT}/usr/local/lib -Wl,-rpath-link,${CMAKE_SYSROOT}/usr/lib/aarch64-linux-gnu:${CMAKE_SYSROOT}/lib/aarch64-linux-gnu:${CMAKE_SYSROOT}/usr/local/lib")
+#
+# -L ${CMAKE_SYSROOT}/usr/lib/aarch64-linux-gnu is NOT redundant with --sysroot: the
+# Debian cross gcc spec passes an absolute -L /usr/aarch64-linux-gnu/lib that --sysroot
+# does not re-root, so the TOOLCHAIN's glibc wins the search for libc.so and the board's
+# newer glibc in the sysroot is never consulted. When the board image is newer than the
+# host toolchain (board 2.39 vs gcc-11's 2.35) every sysroot library built against the
+# newer glibc then fails to link with "undefined reference to __isoc23_*@GLIBC_2.38".
+# This -L puts the sysroot ahead of the toolchain. It only works if the sysroot has the
+# board's usrmerge /lib -> usr/lib symlink, because the sysroot's own libc.so linker
+# script GROUPs the absolute path /lib/aarch64-linux-gnu/libc.so.6 (`rfnm-sdk sysroot`
+# creates that symlink).
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-L${CMAKE_SYSROOT}/usr/local/lib -L${CMAKE_SYSROOT}/usr/lib/aarch64-linux-gnu -Wl,-rpath-link,${CMAKE_SYSROOT}/usr/lib/aarch64-linux-gnu:${CMAKE_SYSROOT}/lib/aarch64-linux-gnu:${CMAKE_SYSROOT}/usr/local/lib")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "${CMAKE_EXE_LINKER_FLAGS_INIT}")
 
 # Search ONLY the sysroot for libs/headers/packages; host stays for build programs.
