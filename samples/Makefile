@@ -1,7 +1,7 @@
 # Cross-build the librfnm samples:   . ../cross/env.sh && make
 # lrx_probe runs ON the board (local transport); boot_probe can run anywhere with
 # TCP reach (cross-built here — run it on the board or another aarch64 host).
-BINS = lrx_probe boot_probe
+BINS = lrx_probe boot_probe iqrec
 
 all: $(BINS)
 

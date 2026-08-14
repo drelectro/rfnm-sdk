@@ -2,3 +2,4 @@ sources/
 sysroot/
 out/
 boards.toml
+captures/
