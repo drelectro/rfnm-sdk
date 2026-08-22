@@ -13,12 +13,18 @@
 # --warm:  ssh `reboot` instead of a power cut (keeps PSU state; enough for
 #          kernel/module swaps; use a hard cycle when the radio front-end or the
 #          LA9310 is wedged).
+#
+# ssh wait: boards.toml [board.<name>] ssh_poll_timeout (seconds, default 300).
+# This is NOT a readiness setting — it only bounds how long we wait for sshd to
+# answer before declaring the board lost. NFS-root boards take ~150 s on a warm
+# reboot (the NFS shutdown path is the slow part, not the boot); readiness is still
+# decided solely by the ready_marker poll below.
 set -u
 
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 BOARDS="$TOOLS/rfnm_boards.py"
 SSH_OPTS="-o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-SSH_POLL_TIMEOUT=120
+SSH_POLL_TIMEOUT_DEFAULT=300   # overridable per board: ssh_poll_timeout in boards.toml
 DMESG_POLL_TIMEOUT=30
 
 BOARD="" MODE=cycle
@@ -39,6 +45,8 @@ USER=$(cfg user root)
 PASS=$(cfg password "")
 KEY=$(cfg ssh_key "")
 MARKER=$(cfg ready_marker "")
+SSH_POLL_TIMEOUT=$(cfg ssh_poll_timeout "$SSH_POLL_TIMEOUT_DEFAULT")
+case "$SSH_POLL_TIMEOUT" in ''|*[!0-9]*) echo "[$BOARD] ssh_poll_timeout must be a whole number of seconds (got '$SSH_POLL_TIMEOUT')" >&2; exit 2 ;; esac
 BACKEND=$(cfg power.backend manual)
 OFF_SECS=$(cfg power.off_seconds 15)
 

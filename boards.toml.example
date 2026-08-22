@@ -16,6 +16,7 @@ rootfs = ""                      # host path of the exported NFS rootfs (doubles
 tftp_dir = "blue0"               # subdir of host.tftp_root holding Image + imx8mp-rfnm.dtb
 console = ""                     # /dev/serial/by-id/... FTDI at 115200 8N1
 ready_marker = "hard reset complete"   # dmesg gate after reboot
+ssh_poll_timeout = 300             # seconds reboot_board.sh waits for sshd after a reboot (NFS-root warm reboot ~150 s); readiness is still the ready_marker
 
 # --- optional: programmable power supply for hard power-cycles ---
 [board.blue0.power]

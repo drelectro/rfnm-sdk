@@ -36,6 +36,10 @@ stack finished bring-up. **It is the ONLY readiness signal.**
   a state only a hard power-cycle clears.
 - If the script warns the marker never appeared: check `dmesg` on the board for the
   actual driver-ready line of your firmware version and update `ready_marker` to match.
+- If the script errors with "ssh not back after Ns": that is the ssh wait bound
+  (`ssh_poll_timeout` in boards.toml, default 300 s), not a readiness signal. NFS-root
+  boards need ~150 s for a warm reboot. Raise the field for that board; never pad the
+  marker poll.
 
 Manual check:
 
